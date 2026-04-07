@@ -1,0 +1,59 @@
+/*
+BEGIN__TT_COMPUTE_SHADER_HEADER
+
+Language HLSL
+LanguageVersion 2018
+
+TTComputeType GrabBlend
+
+END__TT_COMPUTE_SHADER_HEADER
+*/
+
+RWTexture2D<float4> Tex;
+
+cbuffer gv
+{
+    float Hue;
+    float Saturation;
+    float Value;
+    float Padding;
+}
+
+float3 HSVSimple_ToneCorrection(float3 c, float3 hsvg)
+{
+    // rgb -> hsv
+    float4 p = (c.b > c.g) ? float4(c.bg, -1.0, 2.0/3.0) : float4(c.gb, 0.0, -1.0/3.0);
+    float4 q = (p.x > c.r) ? float4(p.xyw, c.r) : float4(c.r, p.yzx);
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    float3 hsv = float3(
+        abs(q.z + (q.w - q.y) / (6.0 * d + e)),
+        d / (q.x + e),
+        q.x
+    );
+
+    // shift (Hue: 加算, Saturation/Value: 乗算)
+    hsv.x = hsv.x + hsvg.x;
+    hsv.y = saturate(hsv.y * hsvg.y);
+    hsv.z = saturate(hsv.z * hsvg.z);
+
+    // hsv -> rgb
+    float3 rgb =
+        hsv.z - hsv.z * hsv.y
+      + hsv.z * hsv.y *
+        saturate(abs(frac(hsv.x + float3(1.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0) - 1.0);
+
+    return rgb;
+}
+
+[numthreads(32, 32, 1)] void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint2 coord = id.xy;
+    float4 col = Tex[coord];
+
+    float3 hsvg = float3(Hue, Saturation, Value);
+
+    col.rgb = HSVSimple_ToneCorrection(col.rgb, hsvg);
+    Tex[coord] = col;
+}
+
